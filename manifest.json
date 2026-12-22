@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Human Bot arrows (my chess-review site)",
+  "version": "1.0.0",
+  "description": "Red Human Bot arrow over the board on 14veer.github.io/chess-review.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [ { "matches": ["https://14veer.github.io/chess-review/*"], "js": ["content.js"], "run_at": "document_idle" } ],
+  "action": { "default_popup": "popup.html" },
+  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
+}
