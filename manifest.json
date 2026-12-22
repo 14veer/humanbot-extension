@@ -1,11 +1,33 @@
 {
   "manifest_version": 3,
-  "name": "Human Bot arrows (my chess-review site)",
-  "version": "1.0.0",
-  "description": "Red Human Bot arrow over the board on 14veer.github.io/chess-review.",
+  "name": "Human Bot arrows",
+  "version": "1.1.0",
+  "description": "Human Bot engine arrows over the board on chess.com, lichess and 14veer.github.io/chess-review.",
   "permissions": ["storage"],
+  "host_permissions": [
+    "https://*.chess.com/*",
+    "https://lichess.org/*",
+    "https://14veer.github.io/*"
+  ],
   "background": { "service_worker": "background.js" },
-  "content_scripts": [ { "matches": ["https://14veer.github.io/chess-review/*"], "js": ["content.js"], "run_at": "document_idle" } ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.chess.com/*",
+        "https://lichess.org/*",
+        "https://14veer.github.io/chess-review/*"
+      ],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["engine.wasm", "net*.bin"],
+      "matches": ["https://*.chess.com/*", "https://lichess.org/*", "https://14veer.github.io/*"]
+    }
+  ],
   "action": { "default_popup": "popup.html" },
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
 }
