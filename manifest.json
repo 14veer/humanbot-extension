@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Human Bot arrows",
-  "version": "1.1.0",
-  "description": "Human Bot engine arrows over the board on chess.com, lichess and 14veer.github.io/chess-review.",
+  "version": "1.2.0",
+  "description": "Human Bot engine arrows over the board on chess.com and lichess.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://*.chess.com/*",
     "https://lichess.org/*",
-    "https://14veer.github.io/*"
+    "https://*.lichess.org/*"
   ],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
@@ -15,7 +15,7 @@
       "matches": [
         "https://*.chess.com/*",
         "https://lichess.org/*",
-        "https://14veer.github.io/chess-review/*"
+        "https://*.lichess.org/*"
       ],
       "js": ["content.js"],
       "all_frames": true,
@@ -25,7 +25,7 @@
   "web_accessible_resources": [
     {
       "resources": ["engine.wasm", "net*.bin"],
-      "matches": ["https://*.chess.com/*", "https://lichess.org/*", "https://14veer.github.io/*"]
+      "matches": ["https://*.chess.com/*", "https://lichess.org/*", "https://*.lichess.org/*"]
     }
   ],
   "action": { "default_popup": "popup.html" },
