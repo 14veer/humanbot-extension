@@ -2,8 +2,18 @@
 let X = null, mem = null, abi = null, loading = null, lastStatus = "";
 
 const memNow = () => { mem = X.memory; return new Uint8Array(mem.buffer); };
-const str = p => { const b = memNow(); let e = p; while (b[e]) e++; return new TextDecoder().decode(b.slice(p, e)); };
-const put = s => { const b = new TextEncoder().encode(s + "\0"); memNow().set(b, X.hb_in()); };
+const str = p => {
+  const b = memNow();
+  const cap = Math.min(b.length, p + 4096);
+  let e = p;
+  while (e < cap && b[e]) e++;
+  return new TextDecoder().decode(b.slice(p, e));
+};
+const put = s => {
+  const p = X.hb_in();
+  const b = new TextEncoder().encode(s + "\0");
+  memNow().set(b, p);
+};
 
 const status = s => {
   if (s === lastStatus) return;
@@ -22,9 +32,11 @@ const load = () => loading || (loading = (async () => {
   const bytes = await (await fetch(chrome.runtime.getURL("engine.wasm"))).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi });
   X = instance.exports;
+  if (!X.memory) throw new Error("engine.wasm exports no memory");
   mem = X.memory;
   if (X._initialize) X._initialize();
 
+  let nets = "not needed";
   if (X.hb_net && X.hb_netbytes) {
     const names = ["net1100.bin", "net1300.bin", "net1500.bin"];
     const want = X.hb_netbytes();
@@ -35,6 +47,9 @@ const load = () => loading || (loading = (async () => {
       if (want && net.length !== want) throw new Error(names[i] + " is " + net.length + " bytes, engine wants " + want);
       memNow().set(net, X.hb_net(i));
     }
+    nets = "loaded";
+  } else if (X.hb_go) {
+    nets = "preloaded";
   }
 
   if (X.hb_init) {
@@ -43,7 +58,7 @@ const load = () => loading || (loading = (async () => {
 
   abi = X.hb_go && X.hb_in && X.hb_out ? "go" : X.hb_best ? "best" : null;
   if (!abi) throw new Error("engine has no usable entry point. exports: " + Object.keys(X).join(","));
-  status("engine ready (" + abi + ")");
+  status("engine ready (" + abi + ", nets " + nets + ")");
   return X;
 })().catch(e => { loading = null; status("engine failed: " + (e.message || e)); throw e; }));
 
@@ -56,7 +71,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     let move = null, delay = 0;
 
     if (abi === "go") {
-      put(m.position);
+      put(String(m.position || "").slice(0, 90));
       X.hb_go(elo, 600000, 0);
       const out = str(X.hb_out()).trim().split(/\s+/);
       if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(out[0] || "")) move = out[0];
@@ -66,7 +81,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const buf = X.malloc(1024);
       let n = 0;
       try {
-        n = X.hb_best(m.position, elo, 1, buf, 1024);
+        n = X.hb_best(String(m.position || ""), elo, 1, buf, 1024);
         if (n < 0) throw new Error("engine rejected the position (" + n + ")");
         const row = str(buf).trim().split(/\s+/)[0];
         if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(row || "")) move = row;
