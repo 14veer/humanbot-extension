@@ -1,4 +1,4 @@
-/* Human Bot arrows — chess.com, lichess.org, 14veer.github.io/chess-review
+/* Human Bot arrows — chess.com, lichess.org
    Reads the live board out of the DOM, asks the engine in background.js,
    draws one arrow. Nothing else on the page is touched. */
 (() => {
@@ -9,7 +9,7 @@
   const NS = "http://www.w3.org/2000/svg";
   const BOARDS = [
     "chess-board",
-    "wc-chess-board",           /* chess.com current board element */
+    "wc-chess-board",
     "#board-single .board",
     "cg-board",
     "#board",
@@ -266,4 +266,8 @@
     for (const k in c) settings[k] = c[k].newValue;
     update(true).catch(e => console.warn("Human Bot:", e.message));
   });
+
+  chrome.runtime.sendMessage({ diag: true })
+    .then(r => console.info("[Human Bot]", r && r.abi ? "engine ready: " + r.abi : r))
+    .catch(e => console.warn("[Human Bot]", e.message));
 })();
