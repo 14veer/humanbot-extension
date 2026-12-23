@@ -1,12 +1,15 @@
 <!doctype html>
 <meta charset="utf-8">
 <style>
-  body { width: 250px; margin: 0; padding: 12px; font: 14px system-ui, sans-serif }
+  body { width: 260px; margin: 0; padding: 12px; font: 14px system-ui, sans-serif }
   label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px }
   input[type=range] { flex: 1 }
-  small { color: #666; line-height: 1.4; display: block }
+  #status { font-size: 11px; min-height: 26px; line-height: 1.3; color: #666; word-break: break-word }
+  #status.bad { color: #c00 }
+  small { color: #666; display: block; margin-top: 8px; line-height: 1.4 }
 </style>
 <label><input type="checkbox" id="on"> Red arrow</label>
 <label>Elo <input type="range" id="elo" min="800" max="1500" step="50"><b id="v"></b></label>
-<small>chess.com, lichess.org and 14veer.github.io/chess-review. Reload the tab after installing.</small>
+<div id="status"></div>
+<small>Open a game, then reload the tab. Works on chess.com and lichess.</small>
 <script src="popup.js"></script>
