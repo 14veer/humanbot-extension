@@ -7,7 +7,14 @@
   window.__hbArrows = true;
 
   const NS = "http://www.w3.org/2000/svg";
-  const BOARDS = ["chess-board", "#board-single .board", "cg-board", "#board", ".board"];
+  const BOARDS = [
+    "chess-board",
+    "wc-chess-board",           /* chess.com current board element */
+    "#board-single .board",
+    "cg-board",
+    "#board",
+    ".board"
+  ];
   const WORD = { pawn: "p", knight: "n", bishop: "b", rook: "r", queen: "q", king: "k" };
   const SQ = /^[a-h][1-8]$/;
 
@@ -26,6 +33,11 @@
       }
     }
     return null;
+  }
+
+  /* pieces may live in light DOM or inside a shadow root */
+  function boardRoot(board) {
+    return board.shadowRoot || board;
   }
 
   function flippedFor(board) {
@@ -95,17 +107,18 @@
   }
 
   function fenFromDom(board) {
+    const root = boardRoot(board);
     const grid = {};
     let n = 0;
 
-    for (const el of board.querySelectorAll(".piece, piece, [data-piece]")) {
+    for (const el of root.querySelectorAll(".piece, piece, [data-piece]")) {
       const sq = squareOf(el, board);
       const p = sq && describe(el);
       if (p) { grid[sq] = p; n++; }
     }
 
     if (!n) {
-      for (const host of board.querySelectorAll("[data-square],[data-sq]")) {
+      for (const host of root.querySelectorAll("[data-square],[data-sq]")) {
         const el = host.querySelector(".piece, piece, [data-piece], .w, .b");
         if (!el) continue;
         const a = host.getAttribute("data-square") || host.getAttribute("data-sq");
