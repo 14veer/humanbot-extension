@@ -1,27 +1,16 @@
-/* Human Bot arrows — chess.com, lichess.org
-   Reads the live board out of the DOM, asks the engine in background.js,
-   draws one arrow. Nothing else on the page is touched. */
+/* Human Bot arrows — chess.com, lichess.org */
 (() => {
   "use strict";
   if (window.__hbArrows) return;
   window.__hbArrows = true;
 
   const NS = "http://www.w3.org/2000/svg";
-  const BOARDS = [
-    "chess-board",
-    "wc-chess-board",
-    "#board-single .board",
-    "cg-board",
-    "#board",
-    ".board"
-  ];
+  const BOARDS = ["chess-board", "wc-chess-board", "#board-single .board", "cg-board", "#board", ".board"];
   const WORD = { pawn: "p", knight: "n", bishop: "b", rook: "r", queen: "q", king: "k" };
   const SQ = /^[a-h][1-8]$/;
 
   let settings = { on: true, elo: 1500 };
-  let position = null, move = null, ticket = 0, svg = null, sig = "";
-
-  /* ---------- board ---------- */
+  let position = null, move = null, ticket = 0, svg = null, sig = "", lastDiag = "";
 
   function boardEl() {
     for (const sel of BOARDS) {
@@ -35,18 +24,13 @@
     return null;
   }
 
-  /* pieces may live in light DOM or inside a shadow root */
-  function boardRoot(board) {
-    return board.shadowRoot || board;
-  }
+  const boardRoot = b => b.shadowRoot || b;
 
   function flippedFor(board) {
     if (board.classList.contains("flipped")) return true;
     if (board.closest(".flipped, [data-orientation='black'], .orientation-black")) return true;
     return !!document.querySelector(".orientation-black");
   }
-
-  /* ---------- pieces -> FEN ---------- */
 
   function describe(el) {
     const dp = el.getAttribute && el.getAttribute("data-piece");
@@ -82,7 +66,6 @@
     return fromTransform(el, board);
   }
 
-  /* lichess positions pieces with translate() instead of square classes */
   function fromTransform(el, board) {
     const r = board.getBoundingClientRect();
     if (!r.width) return null;
@@ -127,10 +110,7 @@
       }
     }
 
-    if (!n) {
-      const hb = board.dataset && board.dataset.hb;
-      return hb && hb.split(" ").length >= 4 ? hb : null;
-    }
+    if (!n) return null;
 
     let placement = "";
     for (let rank = 8; rank >= 1; rank--) {
@@ -161,10 +141,24 @@
     const flipped = flippedFor(board);
     if (document.querySelector(".clock-bottom.clock-player-turn, .rclock-bottom.rclock-turn")) return flipped ? "b" : "w";
     if (document.querySelector(".clock-top.clock-player-turn, .rclock-top.rclock-turn")) return flipped ? "w" : "b";
+    const plies = document.querySelectorAll(".vertical-move-list .node, .main-line-ply").length;
+    if (plies) return plies % 2 ? "b" : "w";
     return flipped ? "b" : "w";
   }
 
-  /* ---------- arrow ---------- */
+  function probe(board, pos) {
+    const d = JSON.stringify({
+      board: board ? board.tagName.toLowerCase() + (board.id ? "#" + board.id : "") : "NONE FOUND",
+      shadow: board ? !!board.shadowRoot : null,
+      pieces: board ? boardRoot(board).querySelectorAll(".piece, piece, [data-piece]").length : 0,
+      squares: board ? boardRoot(board).querySelectorAll("[data-square],[data-sq],.square-11").length : 0,
+      fen: pos || null,
+      move: move || null
+    });
+    if (d === lastDiag) return;
+    lastDiag = d;
+    chrome.storage.local.set({ hbDiag: d }).catch(() => {});
+  }
 
   function clear() { if (svg) { svg.remove(); svg = null; } sig = ""; }
 
@@ -223,11 +217,10 @@
     svg.appendChild(poly);
   }
 
-  /* ---------- loop ---------- */
-
   async function update(force) {
     const board = boardEl();
     const pos = board && fenFromDom(board);
+    probe(board, pos);
     if (pos === position && !force) return;
     position = pos;
     move = null;
@@ -235,7 +228,7 @@
     const mine = ++ticket;
     if (!pos || !settings.on) return;
 
-    await new Promise(r => setTimeout(r, 250)); /* ignore positions being clicked through */
+    await new Promise(r => setTimeout(r, 250));
     if (mine !== ticket) return;
 
     const started = performance.now();
@@ -243,15 +236,20 @@
     try {
       res = await chrome.runtime.sendMessage({ position: pos, elo: settings.elo });
     } catch (e) {
-      return console.warn("Human Bot:", e.message);
+      return chrome.storage.local.set({ hbDiag: "send failed: " + e.message }).catch(() => {});
     }
     if (mine !== ticket || !res) return;
-    if (res.error) return console.warn("Human Bot:", res.error);
+    if (res.error) {
+      return chrome.storage.local.set({ hbDiag: "engine: " + res.error }).catch(() => {});
+    }
 
     await new Promise(r => setTimeout(r, Math.max(0, (res.delay || 0) - (performance.now() - started))));
-    if (mine !== ticket || !res.move || res.move === "0000") return;
+    if (mine !== ticket || !res.move || res.move === "0000") {
+      return chrome.storage.local.set({ hbDiag: "engine returned no move for " + pos }).catch(() => {});
+    }
     move = res.move;
     draw();
+    probe(board, pos);
   }
 
   chrome.storage.local.get(settings).then(s => {
@@ -266,8 +264,4 @@
     for (const k in c) settings[k] = c[k].newValue;
     update(true).catch(e => console.warn("Human Bot:", e.message));
   });
-
-  chrome.runtime.sendMessage({ diag: true })
-    .then(r => console.info("[Human Bot]", r && r.abi ? "engine ready: " + r.abi : r))
-    .catch(e => console.warn("[Human Bot]", e.message));
 })();
