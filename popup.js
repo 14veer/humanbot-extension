@@ -40,4 +40,15 @@ document.getElementById("test").onclick = async () => {
   }
 };
 
+document.getElementById("abi").onclick = async () => {
+  const r = await chrome.runtime.sendMessage({ exports: true }).catch(e => ({ error: e.message }));
+  eng.textContent = JSON.stringify(r, null, 1);
+};
+
+document.getElementById("probe").onclick = async () => {
+  eng.textContent = "probing…\n";
+  const r = await chrome.runtime.sendMessage({ probe: true }).catch(e => ({ error: e.message }));
+  eng.textContent = JSON.stringify(r, null, 1);
+};
+
 document.getElementById("cleardiag").onclick = () => chrome.storage.local.set({ hbDiag: "", hbEngine: "" });
