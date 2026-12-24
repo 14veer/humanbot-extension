@@ -1,6 +1,6 @@
 const on = document.getElementById("on"), elo = document.getElementById("elo"),
       v = document.getElementById("v"), st = document.getElementById("status"),
-      dg = document.getElementById("diag");
+      dg = document.getElementById("diag"), eng = document.getElementById("eng");
 
 function show(s) {
   st.textContent = s || "";
@@ -23,3 +23,21 @@ chrome.storage.onChanged.addListener(c => {
   if (c.hbStatus) show(c.hbStatus.newValue);
   if (c.hbDiag) dg.textContent = c.hbDiag.newValue;
 });
+
+const TEST = {
+  start: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  long:  "rn1qk2r/ppp2ppp/4pn2/b2p1b2/3P1B2/2P1PN2/PP1N1PPP/R2QKB1R w KQkq - 0 1",
+  short: "rn1qk2r/ppp2ppp/4pn2/b2p1b2/3P1B2/2P1PN2/PP1N1PPP/R2QKB1R w - - 0 1"
+};
+
+document.getElementById("test").onclick = async () => {
+  eng.textContent = "testing…\n";
+  await chrome.runtime.sendMessage({ reset: true }).catch(() => {});
+  eng.textContent = "";
+  for (const [k, fen] of Object.entries(TEST)) {
+    const r = await chrome.runtime.sendMessage({ position: fen, elo: Number(elo.value) }).catch(e => ({ error: e.message }));
+    eng.textContent += k + " (" + fen.length + " chars) -> " + JSON.stringify(r) + "\n\n";
+  }
+};
+
+document.getElementById("cleardiag").onclick = () => chrome.storage.local.set({ hbDiag: "", hbEngine: "" });
