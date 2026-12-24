@@ -8,8 +8,7 @@ HUMAN BOT ARROWS
 
 Settings are in the toolbar popup: arrow on/off, Elo 800-1500.
 "Test engine" runs three fixed positions without touching the page.
-"Dump ABI" lists the engine's exported functions and their argument counts.
-"Probe calls" tries seven ways of calling the engine on the start position.
+"Dump ABI" lists the engine's exports.
+"Probe lifecycle" walks hb_newgame / hb_state around hb_go on the start position.
 
 Works on chess.com, lichess.org and 14veer.github.io/chess-review.
-Castling rights are guessed from king and rook squares; en passant is omitted.
