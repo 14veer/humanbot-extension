@@ -8,7 +8,6 @@ HUMAN BOT ARROWS
 
 Settings are in the toolbar popup: arrow on/off, Elo 800-1500.
 "Test engine" runs three fixed positions without touching the page.
-"Dump ABI" lists the engine's exports.
-"Probe lifecycle" walks hb_newgame / hb_state around hb_go on the start position.
+"Probe matrix" tries every call shape with a 0.9s wait after each.
 
 Works on chess.com, lichess.org and 14veer.github.io/chess-review.
