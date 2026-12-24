@@ -2,7 +2,7 @@
 let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0, shapeIdx = -1;
 
 const TIME_MS = 2000;
-const NODES   = 30000;           // was 120000 — safe if arg2 turns out to be ms
+const NODES   = 30000;           // 120k was too risky if arg2 is milliseconds
 const SNAP = [800, 1100, 1300, 1500];
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -21,10 +21,10 @@ const put = s => {
   memNow().set(b, p);
 };
 
-/* hb_go(elo, budget, mode). No string-as-FEN shapes — those become pointer 0. */
+/* hb_go(elo, budget, mode). Both ms interpretations first, node-budget last. */
 const SHAPES = [
-  { id: "ms,2000,0",  run: (f, e) => X.hb_go(e, TIME_MS, 0) },
-  { id: "ms,2000,1",  run: (f, e) => X.hb_go(e, TIME_MS, 1) },
+  { id: "ms,2000,0",   run: (f, e) => X.hb_go(e, TIME_MS, 0) },
+  { id: "ms,2000,1",   run: (f, e) => X.hb_go(e, TIME_MS, 1) },
   { id: "nodes,30k,0", run: (f, e) => X.hb_go(e, NODES,  0) },
 ];
 
@@ -117,7 +117,7 @@ async function think(fen, elo) {
       note("s" + s + " v" + v + " blocked=" + blocked + "ms out=" + JSON.stringify(raw.slice(0, 40)));
     }
   }
-  return { move: null, delay: 0, notes, blocked: 0 };
+  return { move: null, delay: 0, notes, shape: null, blocked: 0 };
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -159,7 +159,15 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     const want = Number(m.elo) || 1500;
     const elo = SNAP.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
     const r = await think(String(m.position || "").slice(0, 120), elo);
-    reply({ move: r.move || "0000", delay: r.delay, notes: r.notes, abi, shape: shapeIdx, fenMode, blocked: r.blocked });
+    reply({
+      move: r.move || "0000",
+      delay: r.delay,
+      notes: r.notes,
+      abi,
+      shape: r.shape || shapeIdx,
+      fenMode,
+      blocked: r.blocked || 0
+    });
   })().catch(e => reply({ error: String(e.message || e) }));
   return true;
 });
