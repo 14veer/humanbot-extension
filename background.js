@@ -1,7 +1,8 @@
 /* runs the Human Bot engine for the content script */
 let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0, shapeIdx = -1;
 
-const NODES = 120000;
+const TIME_MS = 2000;       // hard cap so we never hang even if arg 2 is ms
+const NODES = 120000;       // only used in the shape that treats arg 2 as nodes
 const SNAP = [800, 1100, 1300, 1500];
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -20,12 +21,12 @@ const put = s => {
   memNow().set(b, p);
 };
 
-/* every plausible calling convention for hb_go */
+/* hb_go(elo, budget, mode). budget=TIME_MS first in case arg 2 is ms.
+   We do NOT include any shape that passes the FEN string — ToInt32(string)=0. */
 const SHAPES = [
-  { id: "in+go3", run: (f, e) => X.hb_go(e, NODES, 0) },
-  { id: "fen+go2", run: (f, e) => X.hb_go(f, e) },
-  { id: "fen+go3", run: (f, e) => X.hb_go(f, e, NODES) },
-  { id: "in+go3b", run: (f, e) => X.hb_go(e, NODES, 1) }
+  { id: "elo,2000ms,0", run: (f, e) => X.hb_go(e, TIME_MS, 0) },
+  { id: "elo,120k,0",   run: (f, e) => X.hb_go(e, NODES,   0) },
+  { id: "elo,2000ms,1", run: (f, e) => X.hb_go(e, TIME_MS, 1) },
 ];
 
 const status = s => {
@@ -61,22 +62,17 @@ const load = () => loading || (loading = (async () => {
       memNow().set(net, X.hb_net(i));
     }
     nets = "loaded";
-  } else if (X.hb_go) {
-    nets = "preloaded";
   }
 
-  if (X.hb_init) {
-    try { X.hb_init.length >= 1 ? X.hb_init(Date.now() % 1e9) : X.hb_init(); } catch (e) {}
-  }
+  if (X.hb_init) { try { X.hb_init.length >= 1 ? X.hb_init(Date.now() % 1e9) : X.hb_init(); } catch (e) {} }
   if (X.hb_newgame) { try { X.hb_newgame(); } catch (e) {} }
 
-  abi = X.hb_go && X.hb_in && X.hb_out ? "go" : X.hb_best ? "best" : null;
+  abi = X.hb_go && X.hb_in && X.hb_out ? "go" : null;
   if (!abi) throw new Error("engine has no usable entry point. exports: " + Object.keys(X).join(","));
   status("engine ready (" + abi + ", nets " + nets + ")");
   return X;
 })().catch(e => { loading = null; status("engine failed: " + (e.message || e)); throw e; }));
 
-/* 4 fields as sent, then 6 fields, then castling stripped. Shortest first. */
 function fenVariants(fen) {
   const v = [fen];
   if (!/\s+\d+\s+\d+$/.test(fen)) v.push(fen + " 0 1");
@@ -97,38 +93,29 @@ async function think(fen, elo) {
       const f = variants[v];
       if (!f) continue;
 
-      if (abi === "go") {
-        if (X.hb_newgame) X.hb_newgame();
-        put(f);
-        const echo = str(X.hb_in());
-        if (echo !== f) { note("v" + v + " trunc " + echo.length + "/" + f.length); continue; }
-        try { SHAPES[s].run(f, elo); } catch (e) { note("s" + s + " !! " + e.message); continue; }
+      if (X.hb_newgame) X.hb_newgame();
+      put(f);
+      if (str(X.hb_in()) !== f) { note("v" + v + " trunc"); continue; }
 
-        let raw = "", tok = "";
-        const deadline = performance.now() + 2500;
-        while (performance.now() < deadline) {
-          raw = str(X.hb_out()).trim();
-          tok = raw.split(/\s+/)[0] || "";
-          if (UCI.test(tok)) break;
-          await sleep(50);
-        }
-        if (UCI.test(tok)) {
-          shapeIdx = s;
-          fenMode = v;
-          return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes };
-        }
-        note("s" + s + "(" + SHAPES[s].id + ") v" + v + " out=" + JSON.stringify(raw.slice(0, 60)));
-        continue;
+      const t0 = performance.now();
+      try { SHAPES[s].run(f, elo); }
+      catch (e) { note("s" + s + " !! " + e.message); continue; }
+      const blocked = performance.now() - t0;
+
+      let raw = "", tok = "";
+      const deadline = performance.now() + 4000;
+      while (performance.now() < deadline) {
+        raw = str(X.hb_out()).trim();
+        tok = raw.split(/\s+/)[0] || "";
+        if (UCI.test(tok)) break;
+        if (X.hb_state) { try { X.hb_state(); } catch (e) {} }
+        await sleep(40);
       }
-
-      if (!X.malloc) throw new Error("engine has hb_best but no malloc");
-      const buf = X.malloc(1024);
-      try {
-        const n = X.hb_best(f, elo, 1, buf, 1024);
-        const row = (str(buf).trim().split(/\s+/)[0]) || "";
-        if (n >= 0 && UCI.test(row)) return { move: row, delay: 350 + Math.random() * 900, notes };
-        note("v" + v + " n=" + n + " out=" + JSON.stringify(row));
-      } finally { if (X.free) X.free(buf); }
+      if (UCI.test(tok)) {
+        shapeIdx = s; fenMode = v;
+        return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes, shape: s, blocked: Math.round(blocked) };
+      }
+      note("s" + s + " v" + v + " blocked=" + Math.round(blocked) + "ms out=" + JSON.stringify(raw.slice(0, 40)));
     }
   }
   return { move: null, delay: 0, notes };
@@ -147,33 +134,26 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         inPtr: X.hb_in ? X.hb_in() : null,
         outPtr: X.hb_out ? X.hb_out() : null,
         memSize: X.memory ? X.memory.buffer.byteLength : null,
-        shape: shapeIdx,
-        fenMode
+        shape: shapeIdx, fenMode
       });
     }
 
-    if (m.probe3) {
+    if (m.hbprobe) {
       const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
       const log = [];
-      const out = () => JSON.stringify(str(X.hb_out()).trim());
-      if (X.hb_init) { try { log.push("init(1) ret=" + X.hb_init(1)); } catch (e) { log.push("init !! " + e.message); } }
-      const attempt = async (label, fn) => {
-        put(fen);
-        let ret = "";
-        try { const v = fn(); if (v !== undefined) ret = " ret=" + v; }
-        catch (e) { log.push(label + " !! " + e.message); return; }
-        log.push(label + ret + " now=" + out());
-        await sleep(900);
-        log.push(label + " +0.9s=" + out());
-      };
-      await attempt("go(fen,1500,120000)", () => X.hb_go(fen, 1500, 120000));
-      await attempt("go(fen,1500)", () => X.hb_go(fen, 1500));
-      await attempt("go(1500,120000,1)", () => X.hb_go(1500, 120000, 1));
-      await attempt("go(1500,120000,0)", () => X.hb_go(1500, 120000, 0));
-      await attempt("go(0,1500,120000)", () => X.hb_go(0, 1500, 120000));
-      await attempt("go(1,1500,120000)", () => X.hb_go(1, 1500, 120000));
-      await attempt("go(1500,0,0)", () => X.hb_go(1500, 0, 0));
-      log.push("outPtr=" + X.hb_out());
+      if (X.hb_newgame) X.hb_newgame();
+      put(fen);
+      const t0 = performance.now();
+      try { X.hb_go(1500, 2000, 0); } catch (e) { log.push("go threw: " + e.message); }
+      log.push("hb_go blocked for " + (performance.now() - t0).toFixed(0) + "ms");
+      const out = () => JSON.stringify(str(X.hb_out()).trim().slice(0, 60));
+      log.push("state after go=" + (X.hb_state ? X.hb_state() : "N/A") + " out=" + out());
+      for (let i = 0; i < 15; i++) {
+        await sleep(100);
+        if (X.hb_state) try { X.hb_state(); } catch (e) {}
+        log.push("t+" + ((i + 1) * 100) + "ms state=" + (X.hb_state ? X.hb_state() : "N/A") + " out=" + out());
+        if (UCI.test(str(X.hb_out()).trim().split(/\s+/)[0] || "")) break;
+      }
       return reply({ log });
     }
 
