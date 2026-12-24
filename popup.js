@@ -51,4 +51,10 @@ document.getElementById("probe3").onclick = async () => {
   eng.textContent = JSON.stringify(r, null, 1);
 };
 
+document.getElementById("hbprobe").onclick = async () => {
+  eng.textContent = "probing hb_go…\n";
+  const r = await chrome.runtime.sendMessage({ hbprobe: true }).catch(e => ({ error: e.message }));
+  eng.textContent = (r.log || [r.error]).join("\n");
+};
+
 document.getElementById("cleardiag").onclick = () => chrome.storage.local.set({ hbDiag: "" });
