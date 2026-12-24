@@ -58,6 +58,7 @@ const load = () => loading || (loading = (async () => {
   if (X.hb_init) {
     try { X.hb_init.length >= 1 ? X.hb_init(Date.now() % 1e9) : X.hb_init(); } catch (e) {}
   }
+  if (X.hb_newgame) { try { X.hb_newgame(); } catch (e) {} }
 
   abi = X.hb_go && X.hb_in && X.hb_out ? "go" : X.hb_best ? "best" : null;
   if (!abi) throw new Error("engine has no usable entry point. exports: " + Object.keys(X).join(","));
@@ -78,16 +79,19 @@ function think(fen, elo) {
   const variants = fenVariants(fen);
   const order = fenMode > 0 && variants[fenMode] ? [fenMode] : variants.map((_, i) => i);
   const notes = [];
+  const st = () => { try { return X.hb_state ? X.hb_state() : "none"; } catch (e) { return "err"; } };
 
   for (const i of order) {
     const f = variants[i];
     if (!f) continue;
 
     if (abi === "go") {
+      if (X.hb_newgame) X.hb_newgame();
+      const before = st();
       put(f);
       const echo = str(X.hb_in());
       if (echo !== f) { notes.push("v" + i + " truncated " + echo.length + "/" + f.length); continue; }
-      const rc = X.hb_go(elo, NODES, 0);
+      X.hb_go(elo, NODES, 0);
       const raw = str(X.hb_out()).trim();
       const out = raw.split(/\s+/);
       const tok = out[0] || "";
@@ -95,7 +99,7 @@ function think(fen, elo) {
         fenMode = i;
         return { move: tok, delay: Number(out[1]) || 0, variant: i, notes };
       }
-      notes.push("v" + i + " rc=" + rc + " out=" + JSON.stringify(raw.slice(0, 80)));
+      notes.push("v" + i + " state " + before + "->" + st() + " out=" + JSON.stringify(raw.slice(0, 80)));
       continue;
     }
 
@@ -128,7 +132,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         outPtr: X.hb_out ? X.hb_out() : null,
         memSize: X.memory ? X.memory.buffer.byteLength : null,
         goLen: X.hb_go ? X.hb_go.length : null,
-        initLen: X.hb_init ? X.hb_init.length : null
+        initLen: X.hb_init ? X.hb_init.length : null,
+        state: X.hb_state ? X.hb_state() : null
       });
     }
 
@@ -148,6 +153,28 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (X.hb_init) { try { X.hb_init(); } catch (e) {} }
       run("after init() go(1500,120000,0)", () => X.hb_go(1500, 120000, 0));
       return reply({ tries });
+    }
+
+    if (m.probe2) {
+      const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+      const st = () => { try { return X.hb_state ? X.hb_state() : "none"; } catch (e) { return "err"; } };
+      const log = [];
+      const step = (label, fn) => {
+        try { fn(); log.push(label); } catch (e) { log.push(label + " !! " + e.message); }
+      };
+      log.push("state at boot: " + st());
+      step("hb_newgame()", () => X.hb_newgame());
+      log.push("state after newgame: " + st());
+      put(fen);
+      step("go(1500,120000,0)", () => X.hb_go(1500, 120000, 0));
+      log.push("out: " + JSON.stringify(str(X.hb_out()).trim()) + " | state: " + st());
+      step("hb_newgame()", () => X.hb_newgame());
+      put(fen);
+      step("go(1500,3000,120000)", () => X.hb_go(1500, 3000, 120000));
+      log.push("out: " + JSON.stringify(str(X.hb_out()).trim()) + " | state: " + st());
+      step("init+newgame+go", () => { X.hb_init(12345); X.hb_newgame(); put(fen); X.hb_go(1500, 120000, 0); });
+      log.push("out: " + JSON.stringify(str(X.hb_out()).trim()) + " | state: " + st());
+      return reply({ log });
     }
 
     const want = Number(m.elo) || 1500;
