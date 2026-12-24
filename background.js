@@ -1,5 +1,8 @@
 /* runs the Human Bot engine for the content script */
-let X = null, mem = null, abi = null, loading = null, lastStatus = "";
+let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0;
+
+const NODES = 120000;                                  // was 600000 — too slow for live
+const SNAP = [800, 1100, 1300, 1500];                  // only these have a net file
 
 const memNow = () => { mem = X.memory; return new Uint8Array(mem.buffer); };
 const str = p => {
@@ -62,34 +65,65 @@ const load = () => loading || (loading = (async () => {
   return X;
 })().catch(e => { loading = null; status("engine failed: " + (e.message || e)); throw e; }));
 
+/* 4 fields as sent, then 6 fields, then castling stripped. Shortest first. */
+function fenVariants(fen) {
+  const v = [fen];
+  if (!/\s+\d+\s+\d+$/.test(fen)) v.push(fen + " 0 1");
+  const noCastle = fen.replace(/^(\S+ \S) \S+/, "$1 -");
+  if (noCastle !== fen) v.push(noCastle);
+  return v;
+}
+
+function think(fen, elo) {
+  const variants = fenVariants(fen);
+  const order = fenMode > 0 && variants[fenMode] ? [fenMode] : variants.map((_, i) => i);
+  const notes = [];
+
+  for (const i of order) {
+    const f = variants[i];
+    if (!f) continue;
+
+    if (abi === "go") {
+      put(f);
+      const echo = str(X.hb_in());
+      if (echo !== f) { notes.push("v" + i + " truncated " + echo.length + "/" + f.length); continue; }
+      const rc = X.hb_go(elo, NODES, 0);
+      const raw = str(X.hb_out()).trim();
+      const out = raw.split(/\s+/);
+      const tok = out[0] || "";
+      if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(tok)) {
+        fenMode = i;
+        return { move: tok, delay: Number(out[1]) || 0, variant: i, notes };
+      }
+      notes.push("v" + i + " rc=" + rc + " out=" + JSON.stringify(raw.slice(0, 80)));
+      continue;
+    }
+
+    if (!X.malloc) throw new Error("engine has hb_best but no malloc");
+    const buf = X.malloc(1024);
+    try {
+      const n = X.hb_best(f, elo, 1, buf, 1024);
+      const row = (str(buf).trim().split(/\s+/)[0]) || "";
+      if (n >= 0 && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(row)) {
+        fenMode = i;
+        return { move: row, delay: 350 + Math.random() * 900, variant: i, notes };
+      }
+      notes.push("v" + i + " n=" + n + " out=" + JSON.stringify(row));
+    } finally { if (X.free) X.free(buf); }
+  }
+  return { move: null, delay: 0, variant: -1, notes };
+}
+
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   (async () => {
     await load();
-    if (m.diag) return reply({ abi });
+    if (m.reset) { fenMode = 0; return reply({ ok: true, fenMode }); }
+    if (m.diag) return reply({ abi, fenMode });
 
-    const elo = Math.min(1500, Math.max(800, Number(m.elo) || 1500));
-    let move = null, delay = 0;
-
-    if (abi === "go") {
-      put(String(m.position || "").slice(0, 90));
-      X.hb_go(elo, 600000, 0);
-      const out = str(X.hb_out()).trim().split(/\s+/);
-      if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(out[0] || "")) move = out[0];
-      delay = Number(out[1]) || 0;
-    } else {
-      if (!X.malloc) throw new Error("engine has hb_best but no malloc");
-      const buf = X.malloc(1024);
-      let n = 0;
-      try {
-        n = X.hb_best(String(m.position || ""), elo, 1, buf, 1024);
-        if (n < 0) throw new Error("engine rejected the position (" + n + ")");
-        const row = str(buf).trim().split(/\s+/)[0];
-        if (/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(row || "")) move = row;
-      } finally { if (X.free) X.free(buf); }
-      delay = 350 + Math.random() * 900;
-    }
-
-    reply({ move: move || "0000", delay });
+    const want = Number(m.elo) || 1500;
+    const elo = SNAP.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    const r = think(String(m.position || "").slice(0, 120), elo);
+    reply({ move: r.move || "0000", delay: r.delay, variant: r.variant, notes: r.notes, abi, fenMode });
   })().catch(e => reply({ error: String(e.message || e) }));
   return true;
 });
