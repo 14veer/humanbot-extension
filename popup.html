@@ -1,15 +1,20 @@
 <!doctype html>
 <meta charset="utf-8">
 <style>
-  body { width: 280px; margin: 0; padding: 12px; font: 14px system-ui, sans-serif }
+  body { width: 300px; margin: 0; padding: 12px; font: 14px system-ui, sans-serif }
   label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px }
   input[type=range] { flex: 1 }
+  button { font: 12px system-ui, sans-serif; padding: 5px 8px; margin: 4px 4px 0 0 }
   #status { font-size: 11px; color: #666 }
   #status.bad { color: #c00 }
-  #diag { font: 10px/1.35 monospace; white-space: pre-wrap; word-break: break-all; background: #111; color: #9f9; padding: 6px; margin-top: 8px; border-radius: 4px; max-height: 200px; overflow: auto }
+  pre { font: 10px/1.35 monospace; white-space: pre-wrap; word-break: break-all; background: #111; color: #9f9; padding: 6px; margin-top: 8px; border-radius: 4px; max-height: 180px; overflow: auto }
+  #eng { color: #ffd479 }
 </style>
 <label><input type="checkbox" id="on"> Red arrow</label>
-<label>Elo <input type="range" id="elo" min="800" max="1500" step="50"><b id="v"></b></label>
+<label>Elo <input type="range" id="elo" min="800" max="1500" step="100"><b id="v"></b></label>
 <div id="status"></div>
+<button id="test">Test engine</button>
+<button id="cleardiag">Clear</button>
+<pre id="eng"></pre>
 <pre id="diag"></pre>
 <script src="popup.js"></script>
