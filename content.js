@@ -281,7 +281,7 @@
 
     if (res.error || !res.move || res.move === "0000") {
       fails++;
-      diag("engine: " + (res.error || "no move") + " | " + JSON.stringify(res.notes || []) + " | variant " + res.variant);
+      diag("engine: " + (res.error || "no move") + " | " + JSON.stringify(res.notes || []) + " | shape " + res.shape);
       return retry(mine);
     }
 
