@@ -1,8 +1,8 @@
 /* runs the Human Bot engine for the content script */
 let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0, shapeIdx = -1;
 
-const TIME_MS = 2000;       // hard cap so we never hang even if arg 2 is ms
-const NODES = 120000;       // only used in the shape that treats arg 2 as nodes
+const TIME_MS = 2000;
+const NODES   = 30000;           // was 120000 — safe if arg2 turns out to be ms
 const SNAP = [800, 1100, 1300, 1500];
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -21,12 +21,11 @@ const put = s => {
   memNow().set(b, p);
 };
 
-/* hb_go(elo, budget, mode). budget=TIME_MS first in case arg 2 is ms.
-   We do NOT include any shape that passes the FEN string — ToInt32(string)=0. */
+/* hb_go(elo, budget, mode). No string-as-FEN shapes — those become pointer 0. */
 const SHAPES = [
-  { id: "elo,2000ms,0", run: (f, e) => X.hb_go(e, TIME_MS, 0) },
-  { id: "elo,120k,0",   run: (f, e) => X.hb_go(e, NODES,   0) },
-  { id: "elo,2000ms,1", run: (f, e) => X.hb_go(e, TIME_MS, 1) },
+  { id: "ms,2000,0",  run: (f, e) => X.hb_go(e, TIME_MS, 0) },
+  { id: "ms,2000,1",  run: (f, e) => X.hb_go(e, TIME_MS, 1) },
+  { id: "nodes,30k,0", run: (f, e) => X.hb_go(e, NODES,  0) },
 ];
 
 const status = s => {
@@ -100,7 +99,7 @@ async function think(fen, elo) {
       const t0 = performance.now();
       try { SHAPES[s].run(f, elo); }
       catch (e) { note("s" + s + " !! " + e.message); continue; }
-      const blocked = performance.now() - t0;
+      const blocked = Math.round(performance.now() - t0);
 
       let raw = "", tok = "";
       const deadline = performance.now() + 4000;
@@ -113,12 +112,12 @@ async function think(fen, elo) {
       }
       if (UCI.test(tok)) {
         shapeIdx = s; fenMode = v;
-        return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes, shape: s, blocked: Math.round(blocked) };
+        return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes, shape: s, blocked };
       }
-      note("s" + s + " v" + v + " blocked=" + Math.round(blocked) + "ms out=" + JSON.stringify(raw.slice(0, 40)));
+      note("s" + s + " v" + v + " blocked=" + blocked + "ms out=" + JSON.stringify(raw.slice(0, 40)));
     }
   }
-  return { move: null, delay: 0, notes };
+  return { move: null, delay: 0, notes, blocked: 0 };
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -160,7 +159,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     const want = Number(m.elo) || 1500;
     const elo = SNAP.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
     const r = await think(String(m.position || "").slice(0, 120), elo);
-    reply({ move: r.move || "0000", delay: r.delay, notes: r.notes, abi, shape: shapeIdx, fenMode });
+    reply({ move: r.move || "0000", delay: r.delay, notes: r.notes, abi, shape: shapeIdx, fenMode, blocked: r.blocked });
   })().catch(e => reply({ error: String(e.message || e) }));
   return true;
 });
