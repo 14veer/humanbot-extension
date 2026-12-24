@@ -2,7 +2,7 @@
 let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0, shapeIdx = -1;
 
 const TIME_MS = 2000;
-const NODES   = 30000;           // 120k was too risky if arg2 is milliseconds
+const NODES   = 30000;
 const SNAP = [800, 1100, 1300, 1500];
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -21,11 +21,17 @@ const put = s => {
   memNow().set(b, p);
 };
 
-/* hb_go(elo, budget, mode). Both ms interpretations first, node-budget last. */
+/* Primary theory: arg1 is a FEN pointer. Try pointer-first shapes first. */
 const SHAPES = [
-  { id: "ms,2000,0",   run: (f, e) => X.hb_go(e, TIME_MS, 0) },
-  { id: "ms,2000,1",   run: (f, e) => X.hb_go(e, TIME_MS, 1) },
-  { id: "nodes,30k,0", run: (f, e) => X.hb_go(e, NODES,  0) },
+  { id: "ptr,elo,ms",     run: (f, e) => X.hb_go(X.hb_in(), e, TIME_MS) },
+  { id: "ptr,elo,0",      run: (f, e) => X.hb_go(X.hb_in(), e, 0) },
+  { id: "ptr,elo,1",      run: (f, e) => X.hb_go(X.hb_in(), e, 1) },
+  { id: "ptr,elo,nodes",  run: (f, e) => X.hb_go(X.hb_in(), e, NODES) },
+  { id: "ptr,ms,elo",     run: (f, e) => X.hb_go(X.hb_in(), TIME_MS, e) },
+  { id: "ptr,nodes,elo",  run: (f, e) => X.hb_go(X.hb_in(), NODES, e) },
+  /* Fallback shapes from before */
+  { id: "elo,ms,0",       run: (f, e) => X.hb_go(e, TIME_MS, 0) },
+  { id: "elo,ms,1",       run: (f, e) => X.hb_go(e, TIME_MS, 1) },
 ];
 
 const status = s => {
@@ -97,7 +103,8 @@ async function think(fen, elo) {
       if (str(X.hb_in()) !== f) { note("v" + v + " trunc"); continue; }
 
       const t0 = performance.now();
-      try { SHAPES[s].run(f, elo); }
+      let ret = null;
+      try { ret = SHAPES[s].run(f, elo); }
       catch (e) { note("s" + s + " !! " + e.message); continue; }
       const blocked = Math.round(performance.now() - t0);
 
@@ -107,17 +114,16 @@ async function think(fen, elo) {
         raw = str(X.hb_out()).trim();
         tok = raw.split(/\s+/)[0] || "";
         if (UCI.test(tok)) break;
-        if (X.hb_state) { try { X.hb_state(); } catch (e) {} }
         await sleep(40);
       }
       if (UCI.test(tok)) {
         shapeIdx = s; fenMode = v;
-        return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes, shape: s, blocked };
+        return { move: tok, delay: Number(raw.split(/\s+/)[1]) || 0, notes, shape: s, blocked, ret };
       }
-      note("s" + s + " v" + v + " blocked=" + blocked + "ms out=" + JSON.stringify(raw.slice(0, 40)));
+      note("s" + s + "(" + SHAPES[s].id + ") v" + v + " ret=" + ret + " blk=" + blocked + "ms out=" + JSON.stringify(raw.slice(0, 40)));
     }
   }
-  return { move: null, delay: 0, notes, shape: null, blocked: 0 };
+  return { move: null, delay: 0, notes, shape: null, blocked: 0, ret: null };
 }
 
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -140,19 +146,48 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (m.hbprobe) {
       const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
       const log = [];
+      const rawOut = () => str(X.hb_out()).trim().slice(0, 60);
+      const isMove = () => UCI.test(rawOut().split(/\s+/)[0] || "");
+
+      const attempt = async (label, fn) => {
+        if (X.hb_newgame) X.hb_newgame();
+        put(fen);
+        const t0 = performance.now();
+        let ret = null, err = null;
+        try { ret = fn(); } catch (e) { err = e.message; }
+        const blocked = Math.round(performance.now() - t0);
+        if (err) { log.push(label + " THREW: " + err); return; }
+        log.push(label + " ret=" + ret + " blocked=" + blocked + "ms out=" + JSON.stringify(rawOut()));
+        if (isMove()) { log.push("  ^^ MOVE: " + rawOut()); return; }
+        for (let i = 0; i < 20; i++) {
+          await sleep(100);
+          if (isMove()) { log.push("  ^^ FOUND at t+" + ((i + 1) * 100) + "ms: " + rawOut()); return; }
+        }
+        log.push("  (timeout, still no move)");
+      };
+
+      log.push("=== fenPtr-first shapes ===");
+      await attempt("hb_go(inPtr, 1500, 2000)",   () => X.hb_go(X.hb_in(), 1500, 2000));
+      await attempt("hb_go(inPtr, 1500, 0)",      () => X.hb_go(X.hb_in(), 1500, 0));
+      await attempt("hb_go(inPtr, 1500, 1)",      () => X.hb_go(X.hb_in(), 1500, 1));
+      await attempt("hb_go(inPtr, 2000, 1500)",   () => X.hb_go(X.hb_in(), 2000, 1500));
+      await attempt("hb_go(inPtr, 30000, 1500)",  () => X.hb_go(X.hb_in(), 30000, 1500));
+      await attempt("hb_go(inPtr, 1500, 30000)",  () => X.hb_go(X.hb_in(), 1500, 30000));
+
+      log.push("=== elo-first shapes (for comparison) ===");
+      await attempt("hb_go(1500, 2000, 0)",       () => X.hb_go(1500, 2000, 0));
+      await attempt("hb_go(1500, 2000, 1)",       () => X.hb_go(1500, 2000, 1));
+
+      log.push("=== multi-call: hb_go(inPtr,...) x30 ===");
       if (X.hb_newgame) X.hb_newgame();
       put(fen);
-      const t0 = performance.now();
-      try { X.hb_go(1500, 2000, 0); } catch (e) { log.push("go threw: " + e.message); }
-      log.push("hb_go blocked for " + (performance.now() - t0).toFixed(0) + "ms");
-      const out = () => JSON.stringify(str(X.hb_out()).trim().slice(0, 60));
-      log.push("state after go=" + (X.hb_state ? X.hb_state() : "N/A") + " out=" + out());
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 30; i++) {
+        try { X.hb_go(X.hb_in(), 1500, 2000); } catch (e) {}
         await sleep(100);
-        if (X.hb_state) try { X.hb_state(); } catch (e) {}
-        log.push("t+" + ((i + 1) * 100) + "ms state=" + (X.hb_state ? X.hb_state() : "N/A") + " out=" + out());
-        if (UCI.test(str(X.hb_out()).trim().split(/\s+/)[0] || "")) break;
+        if (isMove()) { log.push("MOVE after " + (i + 1) + " calls: " + rawOut()); break; }
       }
+      if (!isMove()) log.push("still no move after 30 calls, out=" + JSON.stringify(rawOut()));
+
       return reply({ log });
     }
 
@@ -166,7 +201,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       abi,
       shape: r.shape || shapeIdx,
       fenMode,
-      blocked: r.blocked || 0
+      blocked: r.blocked || 0,
+      ret: r.ret
     });
   })().catch(e => reply({ error: String(e.message || e) }));
   return true;
