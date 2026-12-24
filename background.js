@@ -1,8 +1,8 @@
 /* runs the Human Bot engine for the content script */
 let X = null, mem = null, abi = null, loading = null, lastStatus = "", fenMode = 0;
 
-const NODES = 120000;                                  // was 600000 — too slow for live
-const SNAP = [800, 1100, 1300, 1500];                  // only these have a net file
+const NODES = 120000;
+const SNAP = [800, 1100, 1300, 1500];
 
 const memNow = () => { mem = X.memory; return new Uint8Array(mem.buffer); };
 const str = p => {
@@ -119,6 +119,36 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     await load();
     if (m.reset) { fenMode = 0; return reply({ ok: true, fenMode }); }
     if (m.diag) return reply({ abi, fenMode });
+
+    if (m.exports) {
+      return reply({
+        keys: Object.keys(X).map(k => k + "/" + (typeof X[k] === "function" ? X[k].length : "v")),
+        netbytes: X.hb_netbytes ? X.hb_netbytes() : null,
+        inPtr: X.hb_in ? X.hb_in() : null,
+        outPtr: X.hb_out ? X.hb_out() : null,
+        memSize: X.memory ? X.memory.buffer.byteLength : null,
+        goLen: X.hb_go ? X.hb_go.length : null,
+        initLen: X.hb_init ? X.hb_init.length : null
+      });
+    }
+
+    if (m.probe) {
+      const fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+      const tries = [];
+      const run = (label, fn) => {
+        try { put(fen); fn(); tries.push(label + " -> " + JSON.stringify(str(X.hb_out()).trim())); }
+        catch (e) { tries.push(label + " !! " + e.message); }
+      };
+      run("go(1500,120000,0)", () => X.hb_go(1500, 120000, 0));
+      run("go(1500,120000)", () => X.hb_go(1500, 120000));
+      run("go(1500,3000,120000)", () => X.hb_go(1500, 3000, 120000));
+      run("go(120000,1500,0)", () => X.hb_go(120000, 1500, 0));
+      run("go(1500,0,0)", () => X.hb_go(1500, 0, 0));
+      run("go(2,120000,0) netindex", () => X.hb_go(2, 120000, 0));
+      if (X.hb_init) { try { X.hb_init(); } catch (e) {} }
+      run("after init() go(1500,120000,0)", () => X.hb_go(1500, 120000, 0));
+      return reply({ tries });
+    }
 
     const want = Number(m.elo) || 1500;
     const elo = SNAP.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
