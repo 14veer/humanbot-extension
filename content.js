@@ -5,20 +5,32 @@
   window.__hbArrows = true;
 
   const NS = "http://www.w3.org/2000/svg";
-  const BOARDS = ["chess-board", "wc-chess-board", "#board-single .board", "cg-board", "#board", ".board"];
+  const BOARDS = ["wc-chess-board", "chess-board", "#board-single .board", "#board-single", "cg-board", "#board", ".board"];
   const WORD = { pawn: "p", knight: "n", bishop: "b", rook: "r", queen: "q", king: "k" };
   const SQ = /^[a-h][1-8]$/;
 
   let settings = { on: true, elo: 1500 };
-  let position = null, move = null, ticket = 0, svg = null, sig = "", lastDiag = "";
+  let position = null, drawnFor = null, move = null, ticket = 0, svg = null, sig = "", lastDiag = "", fails = 0;
+
+  const diag = s => chrome.storage.local.set({ hbDiag: s }).catch(() => {});
+
+  function roots() {
+    const out = [document];
+    for (const h of document.querySelectorAll("wc-chess-board, chess-board, #board-single, #board, cg-board")) {
+      if (h.shadowRoot) out.push(h.shadowRoot);
+    }
+    return out;
+  }
 
   function boardEl() {
     for (const sel of BOARDS) {
-      for (const el of document.querySelectorAll(sel)) {
-        const r = el.getBoundingClientRect();
-        if (r.width < 180 || r.height < 180) continue;
-        if (Math.abs(r.width - r.height) > r.width * 0.25) continue;
-        return el;
+      for (const root of roots()) {
+        for (const el of root.querySelectorAll(sel)) {
+          const r = el.getBoundingClientRect();
+          if (r.width < 180 || r.height < 180) continue;
+          if (Math.abs(r.width - r.height) > r.width * 0.25) continue;
+          return el;
+        }
       }
     }
     return null;
@@ -29,7 +41,7 @@
   function flippedFor(board) {
     if (board.classList.contains("flipped")) return true;
     if (board.closest(".flipped, [data-orientation='black'], .orientation-black")) return true;
-    return !!document.querySelector(".orientation-black");
+    return !!document.querySelector(".orientation-black, .board.flipped");
   }
 
   function describe(el) {
@@ -89,6 +101,7 @@
     return "abcdefgh"[flipped ? 7 - col : col] + ((flipped ? row : 7 - row) + 1);
   }
 
+  /* 4-field FEN: placement, side, castling, "-". En passant is omitted. */
   function fenFromDom(board) {
     const root = boardRoot(board);
     const grid = {};
@@ -134,33 +147,53 @@
       if (grid.a8 === "r") castle += "q";
     }
 
-    return placement + " " + sideToMove(board) + " " + (castle || "-") + " - 0 1";
+    return placement + " " + sideToMove(board) + " " + (castle || "-") + " -";
+  }
+
+  function validFen(fen) {
+    if (!fen) return false;
+    const parts = fen.split(" ");
+    if (parts.length < 4) return false;
+    const rows = parts[0].split("/");
+    if (rows.length !== 8) return false;
+    let wk = 0, bk = 0;
+    for (const row of rows) {
+      let width = 0;
+      for (const ch of row) {
+        if (ch >= "1" && ch <= "8") width += Number(ch);
+        else { width++; if (ch === "K") wk++; if (ch === "k") bk++; }
+      }
+      if (width !== 8) return false;
+    }
+    return wk === 1 && bk === 1 && (parts[1] === "w" || parts[1] === "b");
   }
 
   function sideToMove(board) {
-    const flipped = flippedFor(board);
-    if (document.querySelector(".clock-bottom.clock-player-turn, .rclock-bottom.rclock-turn")) return flipped ? "b" : "w";
-    if (document.querySelector(".clock-top.clock-player-turn, .rclock-top.rclock-turn")) return flipped ? "w" : "b";
-    const plies = document.querySelectorAll(".vertical-move-list .node, .main-line-ply").length;
+    const plies = document.querySelectorAll(".vertical-move-list .node, .move-list .node, .main-line-ply").length;
     if (plies) return plies % 2 ? "b" : "w";
+    const flipped = flippedFor(board);
+    if (document.querySelector('.clock-bottom.clock-player-turn, [class*="bottom"][class*="player-turn"]')) return flipped ? "b" : "w";
+    if (document.querySelector('.clock-top.clock-player-turn, [class*="top"][class*="player-turn"]')) return flipped ? "w" : "b";
     return flipped ? "b" : "w";
   }
 
   function probe(board, pos) {
+    if (!board && window !== top) return;
     const d = JSON.stringify({
+      frame: location.pathname.slice(0, 40),
       board: board ? board.tagName.toLowerCase() + (board.id ? "#" + board.id : "") : "NONE FOUND",
       shadow: board ? !!board.shadowRoot : null,
       pieces: board ? boardRoot(board).querySelectorAll(".piece, piece, [data-piece]").length : 0,
-      squares: board ? boardRoot(board).querySelectorAll("[data-square],[data-sq],.square-11").length : 0,
+      fenLen: pos ? pos.length : 0,
       fen: pos || null,
       move: move || null
     });
     if (d === lastDiag) return;
     lastDiag = d;
-    chrome.storage.local.set({ hbDiag: d }).catch(() => {});
+    diag(d);
   }
 
-  function clear() { if (svg) { svg.remove(); svg = null; } sig = ""; }
+  function clear() { if (svg) { svg.remove(); svg = null; } sig = ""; drawnFor = null; }
 
   function point(board, r, sq, flipped) {
     const f = sq.charCodeAt(0) - 97, rk = Number(sq[1]) - 1;
@@ -177,9 +210,10 @@
 
     if (!svg) {
       svg = document.createElementNS(NS, "svg");
-      svg.setAttribute("style", "position:fixed;left:0;top:0;pointer-events:none;z-index:2147483000;opacity:.85;overflow:visible");
+      svg.setAttribute("style", "position:fixed;left:0;top:0;pointer-events:none;z-index:2147483000;overflow:visible");
       document.documentElement.appendChild(svg);
     }
+    svg.style.opacity = drawnFor === position ? ".85" : ".35";
 
     const s = [r.left, r.top, r.width, r.height].map(Math.round).join(",");
     if (s !== sig) {
@@ -217,43 +251,49 @@
     svg.appendChild(poly);
   }
 
+  const retry = mine => {
+    const wait = 500 * Math.min(fails + 1, 4);
+    setTimeout(() => { if (mine === ticket) update(true).catch(() => {}); }, wait);
+  };
+
   async function update(force) {
     const board = boardEl();
     const pos = board && fenFromDom(board);
     probe(board, pos);
-    if (pos === position && !force) return;
-    position = pos;
-    move = null;
-    clear();
+
+    const changed = pos !== position;
+    if (!changed && !force) return;
+
     const mine = ++ticket;
-    if (!pos || !settings.on) return;
+    if (!pos || !settings.on || !validFen(pos)) { position = pos; move = null; return clear(); }
+    position = pos;
 
-    await new Promise(r => setTimeout(r, 250));
-    if (mine !== ticket) return;
+    if (!chrome.runtime || !chrome.runtime.id) return diag("extension context lost — reload the tab (F5)");
 
-    const started = performance.now();
     let res;
     try {
       res = await chrome.runtime.sendMessage({ position: pos, elo: settings.elo });
     } catch (e) {
-      return chrome.storage.local.set({ hbDiag: "send failed: " + e.message }).catch(() => {});
+      fails++;
+      return diag("send failed: " + e.message + (fails > 2 ? " — reload the tab (F5)" : ""));
     }
-    if (mine !== ticket || !res) return;
-    if (res.error) {
-      return chrome.storage.local.set({ hbDiag: "engine: " + res.error }).catch(() => {});
+    if (mine !== ticket) return;
+
+    if (res.error || !res.move || res.move === "0000") {
+      fails++;
+      diag("engine: " + (res.error || "no move") + " | " + JSON.stringify(res.notes || []) + " | variant " + res.variant);
+      return retry(mine);
     }
 
-    await new Promise(r => setTimeout(r, Math.max(0, (res.delay || 0) - (performance.now() - started))));
-    if (mine !== ticket || !res.move || res.move === "0000") {
-      return chrome.storage.local.set({ hbDiag: "engine returned no move for " + pos }).catch(() => {});
-    }
+    fails = 0;
     move = res.move;
+    drawnFor = position;
     draw();
     probe(board, pos);
   }
 
   chrome.storage.local.get(settings).then(s => {
-    settings = s;
+    settings = { on: s.on !== false, elo: Number(s.elo) || 1500 };
     setInterval(() => {
       update(false).catch(e => console.warn("Human Bot:", e.message));
       if (move) draw();
@@ -261,7 +301,9 @@
   });
 
   chrome.storage.onChanged.addListener(c => {
-    for (const k in c) settings[k] = c[k].newValue;
-    update(true).catch(e => console.warn("Human Bot:", e.message));
+    let need = false;
+    if (c.on) { settings.on = c.on.newValue; need = true; }
+    if (c.elo) { settings.elo = c.elo.newValue; need = true; }
+    if (need) update(true).catch(e => console.warn("Human Bot:", e.message));
   });
 })();
