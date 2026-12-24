@@ -5,7 +5,7 @@
   window.__hbArrows = true;
 
   const NS = "http://www.w3.org/2000/svg";
-  const BOARDS = ["wc-chess-board", "chess-board", "#board-single .board", "#board-single", "cg-board", "#board", ".board"];
+  const BOARDS = ["#board", "wc-chess-board .board", "wc-chess-board", "chess-board", "#board-single .board", "#board-single", "cg-board", ".board"];
   const WORD = { pawn: "p", knight: "n", bishop: "b", rook: "r", queen: "q", king: "k" };
   const SQ = /^[a-h][1-8]$/;
 
@@ -169,8 +169,15 @@
   }
 
   function sideToMove(board) {
+    // lichess: turn state on .cg-wrap
+    if (document.querySelector(".cg-wrap.turn-black")) return "b";
+    if (document.querySelector(".cg-wrap.turn-white")) return "w";
+
+    // chess.com: move-list plies
     const plies = document.querySelectorAll(".vertical-move-list .node, .move-list .node, .main-line-ply").length;
     if (plies) return plies % 2 ? "b" : "w";
+
+    // clock indicator fallback
     const flipped = flippedFor(board);
     if (document.querySelector('.clock-bottom.clock-player-turn, [class*="bottom"][class*="player-turn"]')) return flipped ? "b" : "w";
     if (document.querySelector('.clock-top.clock-player-turn, [class*="top"][class*="player-turn"]')) return flipped ? "w" : "b";
