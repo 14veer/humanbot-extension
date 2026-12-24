@@ -45,16 +45,10 @@ document.getElementById("abi").onclick = async () => {
   eng.textContent = JSON.stringify(r, null, 1);
 };
 
-document.getElementById("probe").onclick = async () => {
-  eng.textContent = "probing…\n";
-  const r = await chrome.runtime.sendMessage({ probe: true }).catch(e => ({ error: e.message }));
+document.getElementById("probe3").onclick = async () => {
+  eng.textContent = "matrix…\n";
+  const r = await chrome.runtime.sendMessage({ probe3: true }).catch(e => ({ error: e.message }));
   eng.textContent = JSON.stringify(r, null, 1);
 };
 
-document.getElementById("probe2").onclick = async () => {
-  eng.textContent = "lifecycle…\n";
-  const r = await chrome.runtime.sendMessage({ probe2: true }).catch(e => ({ error: e.message }));
-  eng.textContent = JSON.stringify(r, null, 1);
-};
-
-document.getElementById("cleardiag").onclick = () => chrome.storage.local.set({ hbDiag: "", hbEngine: "" });
+document.getElementById("cleardiag").onclick = () => chrome.storage.local.set({ hbDiag: "" });
